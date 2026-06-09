@@ -1,0 +1,87 @@
+# ESPHome firmware for ESP32-WROOM-32 acting as:
+#   1. A generic Bluetooth proxy for Home Assistant (any BLE in range).
+#   2. A Powerpal BLE reader using the WeekendWarrior1 external component.
+#
+# Build & flash with:
+#   esphome run bluetooth-proxy-058564.yaml
+#
+# Secrets live in secrets.yaml (gitignored). See secrets.yaml.example.
+
+substitutions:
+  name: "bluetooth-proxy-058564"
+  friendly_name: "Bluetooth Proxy 058564"
+  # Pulses per kWh — set in your Powerpal app, also printed on your meter face.
+  # User: 800 (3-phase setup).
+  pulses_per_kwh: "800"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: false
+  min_version: "2025.5.0"
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+# Pull the Powerpal BLE component directly from the upstream repo.
+external_components:
+  - source:
+      type: git
+      url: https://github.com/WeekendWarrior1/powerpal_ble
+      ref: main
+    components: [powerpal_ble]
+
+# Network --------------------------------------------------------------------
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Captive portal fallback if WiFi can't connect.
+  ap:
+    ssid: "${name} fallback"
+    password: !secret ota_password
+
+captive_portal:
+
+# HA-facing API --------------------------------------------------------------
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+logger:
+  level: INFO
+
+# Bluetooth ------------------------------------------------------------------
+# active scanning lets the proxy fetch full advertisement payloads (incl. names).
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+
+bluetooth_proxy:
+  active: true
+
+# Connect to the Powerpal as a BLE client to read its data characteristics.
+ble_client:
+  - id: powerpal_client
+    mac_address: !secret powerpal_mac
+
+# Sensors that the powerpal_ble component publishes via the ble_client above.
+sensor:
+  - platform: powerpal_ble
+    ble_client_id: powerpal_client
+    pairing_code: !secret powerpal_pairing_code
+    notification_interval: 1   # minutes between Powerpal pushing data
+    pulses_per_kwh: ${pulses_per_kwh}
+    power:
+      name: "Powerpal Power"
+    daily_energy:
+      name: "Powerpal Daily Energy"
+    total_energy:
+      name: "Powerpal Total Energy"
+    battery_level:
+      name: "Powerpal Battery"
